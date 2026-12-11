@@ -81,7 +81,7 @@ $("authForm").addEventListener("submit",async e=>{
  try{
   const {error}=await db.auth.signInWithPassword({email,password});if(error)throw error;
   await refreshAuth();
- }catch(err){message("authMsg",errorMessage(err),true);}finally{$("authSubmit").disabled=false;}
+ }catch(err){const msg=errorMessage(err);message("authMsg",/email not confirmed/i.test(msg)?"Your owner account is registered but email confirmation is pending. Select Resend verification email or contact WebDevPro for account activation.":mailFailure(err),true);}finally{$("authSubmit").disabled=false;}
 });
 $("register").onclick=async()=>{
  const email=$("email").value.trim().toLowerCase(),password=$("password").value;
@@ -115,7 +115,7 @@ function mailFailure(error){
 }
 $("resend").onclick=async()=>{
  const email=$("email").value.trim().toLowerCase();
- if(!email||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)){message("authMsg","Enter your registered email address first.",true);return;}
+ if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){message("authMsg","Enter your registered email address first.",true);return;}
  const btn=$("resend");btn.disabled=true;
  try{
   const {error}=await db.auth.resend({type:"signup",email,options:{emailRedirectTo:"https://www.styleloft.co.za/admin.html"}});
@@ -124,8 +124,10 @@ $("resend").onclick=async()=>{
 };
 $("reset").onclick=async()=>{
  const email=$("email").value.trim().toLowerCase();if(!email){message("authMsg","Enter your email address first.",true);return;}
- const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:"https://www.styleloft.co.za/admin.html"});
- message("authMsg",error?mailFailure(error):"If this address is registered, a password reset email has been requested. Check Inbox and Spam/Junk.",Boolean(error));
+ const btn=$("reset");btn.disabled=true;
+ try{const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:"https://www.styleloft.co.za/admin.html"});
+ message("authMsg",error?mailFailure(error):"If this address is registered, a password reset email has been requested. Check Inbox and Spam/Junk.",Boolean(error));}
+ catch(err){message("authMsg",mailFailure(err),true);}finally{btn.disabled=false;}
 };
 db.auth.onAuthStateChange((event,session)=>{
  if(event==="PASSWORD_RECOVERY"){const p=prompt("Enter a new password (at least 8 characters):");if(p?.length>=8)db.auth.updateUser({password:p}).then(({error})=>message("authMsg",error?errorMessage(error):"Password updated. Sign in again.",Boolean(error)));}
