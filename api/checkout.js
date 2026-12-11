@@ -1,6 +1,6 @@
 // Server-side StyleLoft checkout integration. No API keys belong in browser code.
 // The feature remains disabled until all deployment variables and merchant approval are set.
-const crypto = require("node:crypto");
+const settings = require("../lib/checkout-settings");
 async function getLiveProducts() {
  const url=(process.env.STYLELOFT_SUPABASE_URL||"").replace(/\/$/,"");
  const key=process.env.STYLELOFT_SUPABASE_PUBLISHABLE_KEY;
@@ -28,25 +28,6 @@ const json = (res, code, body) => { res.setHeader("Cache-Control","no-store"); r
 const str = (v,max=200) => typeof v==="string" ? v.trim().slice(0,max) : "";
 // Live checkout stays off until merchant, courier and parcel settings are complete.
 // Keep credentials in encrypted Vercel environment variables, never in source control.
-const validCollectionAddress = () => {
-  try {
-    const a = JSON.parse(process.env.COURIER_COLLECTION_ADDRESS || "");
-    return Boolean(a && ["street_address","city","country","code"].every(k => typeof a[k] === "string" && a[k].trim()));
-  } catch { return false; }
-};
-const validParcel = () => ["COURIER_PARCEL_LENGTH_CM","COURIER_PARCEL_WIDTH_CM","COURIER_PARCEL_HEIGHT_CM","COURIER_PARCEL_WEIGHT_KG"]
-  .every(k => process.env[k] && Number.isFinite(Number(process.env[k])) && Number(process.env[k]) > 0);
-const ready = () => Boolean(
-  process.env.STYLELOFT_ENABLE_CHECKOUT === "true" &&
-  /^sk_(live|test)_[A-Za-z0-9]+$/.test(process.env.PAYSTACK_SECRET_KEY || "") &&
-  process.env.COURIER_GUY_API_KEY?.trim() &&
-  process.env.COURIER_GUY_ACCOUNT_NUMBER?.trim() &&
-  process.env.STYLELOFT_SUPABASE_URL &&
-  process.env.STYLELOFT_SUPABASE_PUBLISHABLE_KEY &&
-  validCollectionAddress() &&
-  validParcel() &&
-  /^https:\/\/[^/]+\/?$/.test(process.env.STYLELOFT_SITE_URL || "")
-);
 function cartFrom(body,products){
   if(!Array.isArray(body.items)||body.items.length<1||body.items.length>15) throw Error("Please add a valid product to your bag.");
   let quantities={},count=0;
@@ -76,18 +57,18 @@ function customerFrom(body,required){
  if(required && (!customer.name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)||!customer.phone))throw Error("Full name, email and phone number are required for payment.");
  return customer;
 }
-async function courierQuote(address,items,subtotal,count){
+async function courierQuote(address,items,subtotal,count,config){
  let origin;
- try {origin=JSON.parse(process.env.COURIER_COLLECTION_ADDRESS)}catch{throw Error("The shop's collection address has not been configured correctly.");}
+ origin=config.origin;
  if(!origin||!origin.street_address||!origin.city||!origin.country||!origin.code)throw Error("The shop's collection address is incomplete.");
  // Product-specific dimensions/weights must be reviewed with the merchant before enabling live checkout.
  // These environment settings describe an actual packed parcel, not made-up per-item dimensions.
- const length=Number(process.env.COURIER_PARCEL_LENGTH_CM);
- const width=Number(process.env.COURIER_PARCEL_WIDTH_CM);
- const height=Number(process.env.COURIER_PARCEL_HEIGHT_CM);
- const weight=Number(process.env.COURIER_PARCEL_WEIGHT_KG);
+ const length=Number(config.parcel.length);
+ const width=Number(config.parcel.width);
+ const height=Number(config.parcel.height);
+ const weight=Number(config.parcel.weight);
  if(![length,width,height,weight].every(x=>Number.isFinite(x)&&x>0))throw Error("Courier parcel dimensions and weight need configuration.");
- const payload={provider_id:process.env.COURIER_GUY_ACCOUNT_NUMBER,
+ const payload={provider_id:config.account,
   collection_address:origin,delivery_address:address,parcels:[{
    parcel_description:"Style Loft boutique order",submitted_length_cm:length,
    submitted_width_cm:width,submitted_height_cm:height,submitted_weight_kg:weight,
@@ -95,7 +76,7 @@ async function courierQuote(address,items,subtotal,count){
   }],declared_value:subtotal};
  let response;
  try{response=await fetch("https://api.portal.thecourierguy.co.za/v2/rates",{
-   method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+process.env.COURIER_GUY_API_KEY},
+   method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+config.courierKey},
    body:JSON.stringify(payload),signal:AbortSignal.timeout(9000)
  });}catch{throw Error("The Courier Guy could not be reached. Please retry shortly.");}
  if(!response.ok)throw Error("The Courier Guy quote service is unavailable ("+response.status+"). No payment has been initiated.");
@@ -108,10 +89,10 @@ async function courierQuote(address,items,subtotal,count){
  if(!available.length)throw Error("No valid Courier Guy delivery quote is available for this address. No payment has been initiated.");
  return {delivery:Math.round(available[0].amount*100)/100,service:available[0].service,service_id:available[0].id};
 }
-async function paystack(path,options={}){
+async function paystack(path,options={},secret){
  let response;
  try{response=await fetch("https://api.paystack.co"+path,{
-  ...options,headers:{"Authorization":"Bearer "+process.env.PAYSTACK_SECRET_KEY,"Content-Type":"application/json"},
+  ...options,headers:{"Authorization":"Bearer "+secret,"Content-Type":"application/json"},
   signal:AbortSignal.timeout(10000)
  });}catch{throw Error("Paystack is temporarily unavailable. No payment has been confirmed.");}
  let payload;try{payload=await response.json()}catch{throw Error("Paystack sent an unreadable response.");}
@@ -121,15 +102,16 @@ async function paystack(path,options={}){
 module.exports = async function handler(req,res){
  if(req.method==="OPTIONS"){res.setHeader("Allow","GET, POST, OPTIONS");return res.status(204).end();}
  const action=str(req.query.action,20);
- if(req.method==="GET"&&action==="status")return json(res,200,{enabled:ready(),courier:"The Courier Guy",payment:"Paystack",currency:"ZAR"});
- if(!ready())return json(res,503,{error:"Online checkout is being configured. Please use the existing order enquiry option."});
+ let config;try{({config}=await settings.read());}catch{if(req.method==="GET"&&action==="status")return json(res,200,{enabled:false});return json(res,503,{error:"Online checkout is being configured. Please use the existing order enquiry option."});}
+ if(req.method==="GET"&&action==="status")return json(res,200,{enabled:settings.ready(config),courier:"The Courier Guy",payment:"Paystack",currency:"ZAR"});
+ if(!settings.ready(config)&&!(req.method==="GET"&&action==="verify"&&/^sk_live_[A-Za-z0-9]+$/.test(config.liveSecret)))return json(res,503,{error:"Online checkout is being configured. Please use the existing order enquiry option."});
  try{
   if(req.method==="GET"&&action==="verify"){
    const ref=str(req.query.reference,120);
    if(!/^[A-Za-z0-9._-]{6,120}$/.test(ref))return json(res,400,{error:"Invalid payment reference."});
-   const data=await paystack("/transaction/verify/"+encodeURIComponent(ref));
+   const data=await paystack("/transaction/verify/"+encodeURIComponent(ref),{},config.liveSecret);
    const meta=data.metadata||{};
-   const valid=meta.styleloft_order===true&&data.currency==="ZAR"&&
+   const valid=meta.styleloft_order===true&&data.domain==="live"&&data.currency==="ZAR"&&
      Number.isSafeInteger(data.amount)&&data.amount===Number(meta.expected_amount_cents);
    return json(res,200,{paid:valid&&data.status==="success",
      status:valid?data.status:"unverified",reference:ref,
@@ -143,7 +125,7 @@ module.exports = async function handler(req,res){
   const liveProducts=await getLiveProducts();
   const {items,subtotal,count}=cartFrom(body,liveProducts);
   const address=addressFrom(body);
-  const quote=await courierQuote(address,items,subtotal,count);
+  const quote=await courierQuote(address,items,subtotal,count,config);
   const total=Math.round((subtotal+quote.delivery)*100);
   if(action==="quote")return json(res,200,{subtotal,delivery:quote.delivery,total:total/100,service:quote.service,currency:"ZAR"});
   const customer=customerFrom(body,true);
@@ -156,9 +138,11 @@ module.exports = async function handler(req,res){
   const callback=process.env.STYLELOFT_SITE_URL.replace(/\/$/,"")+"/?styleloft_payment=return";
   const data=await paystack("/transaction/initialize",{method:"POST",body:JSON.stringify({
     email:customer.email,amount:total,currency:"ZAR",callback_url:callback,metadata
-  })});
+  })},config.liveSecret);
   const url=str(data.authorization_url,500);
   if(!/^https:\/\/([a-z0-9-]+\.)*paystack\.com\//i.test(url))throw Error("Payment provider did not return an approved checkout URL.");
   return json(res,200,{authorization_url:url,reference:data.reference});
  }catch(err){return json(res,err?.message?.includes("Paystack")?502:400,{error:err instanceof Error?err.message:"Checkout could not be completed."});}
 };
+module.exports.courierQuote=courierQuote;
+module.exports.addressFrom=addressFrom;
