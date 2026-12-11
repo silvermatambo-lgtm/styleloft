@@ -72,7 +72,7 @@ async function courierQuote(address,items,subtotal,count,config){
   collection_address:origin,delivery_address:address,parcels:[{
    parcel_description:"Style Loft boutique order",submitted_length_cm:length,
    submitted_width_cm:width,submitted_height_cm:height,submitted_weight_kg:weight,
-   packaging:"parcel"
+   packaging:config.parcel.packaging||"parcel"
   }],declared_value:subtotal};
  let response;
  try{response=await fetch("https://api.portal.thecourierguy.co.za/v2/rates",{
@@ -84,8 +84,8 @@ async function courierQuote(address,items,subtotal,count,config){
  let rates=Array.isArray(data)?data:(Array.isArray(data.rates)?data.rates:(Array.isArray(data.data?.rates)?data.data.rates:[]));
  const available=rates.map(r=>{
    const amount=Number(r.rate??r.total??r.amount??r.price??r.total_price??r.total_amount);
-   return {amount,service:str(r.service_level_name||r.service_level||r.name||r.service||"Courier delivery",80),id:String(r.service_level_id||r.id||"")};
- }).filter(r=>Number.isFinite(r.amount)&&r.amount>0&&r.amount<10000).sort((a,b)=>a.amount-b.amount);
+   return {amount,service:str(r.service_level_name||r.service_level||r.name||r.service||"Courier delivery",80),id:String(r.service_level_id||r.id||""),code:String(r.service_level_code||r.service_level?.code||"").toUpperCase()};
+ }).filter(r=>Number.isFinite(r.amount)&&r.amount>0&&r.amount<10000&&(!config.serviceLevel||r.code===config.serviceLevel||r.id===config.serviceLevel)).sort((a,b)=>a.amount-b.amount);
  if(!available.length)throw Error("No valid Courier Guy delivery quote is available for this address. No payment has been initiated.");
  return {delivery:Math.round(available[0].amount*100)/100,service:available[0].service,service_id:available[0].id};
 }
