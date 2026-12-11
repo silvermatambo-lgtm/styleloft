@@ -184,7 +184,7 @@ async function psRequest(action,payload={}){
  const response=await fetch("/api/payment-settings",{method:action?"POST":"GET",headers:{Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},...(action?{body:JSON.stringify({action,...payload})}:{}),cache:"no-store"});
  let data;try{data=await response.json();}catch{throw Error("Payment settings service is unavailable.");}if(!response.ok)throw Error(data.error||"Payment settings request failed.");return data;
 }
-function psSetBusy(value){psBusy=value;for(const id of ["psSave","psTestButton","psLiveButton","psCourierTest","psEnable","psDisable","paymentOpen"])$(id).disabled=value;}
+function psSetBusy(value){psBusy=value;for(const id of ["psSave","psTestButton","psLiveButton","psCourierTest","psEnable","psDisable","psSandboxStart","psSandboxVerify","paymentOpen"])$(id).disabled=value;}
 async function psRun(action,payload={}){
  if(psBusy)return;
  if(psDirty&&action&&action!=="save"&&action!=="disable"){message("paymentMsg","Save your settings before running a test or enabling payments.",true);return;}
@@ -193,7 +193,7 @@ async function psRun(action,payload={}){
  catch(e){message("paymentMsg",errorMessage(e),true);}finally{psSetBusy(false);}
 }
 function psDestination(){return {street:psValue("psDestStreet"),suburb:psValue("psDestSuburb"),city:psValue("psDestCity"),province:psValue("psDestProvince"),postalCode:psValue("psDestCode")};}
-$("paymentOpen").onclick=()=>{$("paymentSettings").hidden=false;psRun(null);$("paymentSettings").scrollIntoView({behavior:"smooth",block:"start"});};
+$("paymentOpen").onclick=()=>{$("paymentSettings").hidden=false;if(!$("psSandboxEmail").value)$("psSandboxEmail").value=user?.email||"";psRun(null);$("paymentSettings").scrollIntoView({behavior:"smooth",block:"start"});};
 $("paymentClose").onclick=()=>{if(psBusy)return;if(psDirty&&!confirm("Discard unsaved payment settings?"))return;$("paymentSettings").hidden=true;for(const id of ["psTest","psLive","psCourier"])$(id).value="";psDirty=false;};
 $("paymentForm").addEventListener("input",()=>{psDirty=true;});
 $("paymentForm").addEventListener("submit",e=>{e.preventDefault();if(!confirm("Saving payment settings switches customer checkout off until you enable it again. Continue?"))return;psRun("save",{testSecret:psValue("psTest"),liveSecret:psValue("psLive"),publicTest:psValue("psPublicTest"),publicLive:psValue("psPublicLive"),courierKey:psValue("psCourier"),account:psValue("psAccount"),origin:{street_address:psValue("psStreet"),local_area:psValue("psSuburb"),city:psValue("psCity"),zone:psValue("psProvince"),code:psValue("psPostcode")},parcel:{length:psValue("psLength"),width:psValue("psWidth"),height:psValue("psHeight"),weight:psValue("psWeight")}});});
@@ -203,3 +203,17 @@ $("psCourierTest").onclick=()=>psRun("test-courier",{destination:psDestination()
 $("psEnable").onclick=()=>{if(!$("psConfirm").checked){message("paymentMsg","Confirm the merchant and checkout review first.",true);return;}if(confirm("Enable REAL customer payments using your saved live Paystack key?"))psRun("enable",{destination:psDestination(),confirm:true});};
 $("psDisable").onclick=()=>{if(confirm("Disable customer online payments?"))psRun("disable");};
 $("signOut").addEventListener("click",()=>{$("paymentSettings").hidden=true;for(const id of ["psTest","psLive","psCourier"])$(id).value="";psDirty=false;});
+
+$("psSandboxStart").onclick=async()=>{
+ if(psBusy||psDirty){message("paymentMsg","Save settings first.",true);return;}
+ if(!confirm("Open a Paystack R10 sandbox transaction? Only use official test payment details."))return;
+ psSetBusy(true);message("paymentMsg","");
+ try{const data=await psRequest("sandbox-start",{email:psValue("psSandboxEmail")});if(!/^https:\/\/([a-z0-9-]+\.)*paystack\.com\//i.test(data.authorization_url))throw Error("Invalid test checkout URL.");$("psSandboxRef").value=data.reference;location.assign(data.authorization_url);}
+ catch(e){message("paymentMsg",errorMessage(e),true);}finally{psSetBusy(false);}
+};
+$("psSandboxVerify").onclick=()=>psRun("sandbox-verify",{reference:psValue("psSandboxRef")});
+const sandboxParams=new URLSearchParams(location.search);
+if(sandboxParams.get("styleloft_sandbox")==="return"){
+ $("psSandboxRef").value=sandboxParams.get("reference")||sandboxParams.get("trxref")||"";
+ history.replaceState(null,"",location.pathname+location.hash);
+}
