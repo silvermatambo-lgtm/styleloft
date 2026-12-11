@@ -31,12 +31,43 @@ function render(){
  const rows=products.filter(p=>(f==="all"||(f==="active"?p.active:!p.active))&&(!q||(p.name+" "+p.category+" "+p.description).toLowerCase().includes(q)));
  $("productGrid").innerHTML=rows.map(p=>'<article class="item"><img loading="lazy" src="'+safe(p.image_url||"/styleloft-boutique-hero.jpg")+'" alt="'+safe(p.name)+'"><div class="item-content"><div class="item-meta">'+safe(p.category)+'</div><h3>'+safe(p.name)+'</h3><div class="item-price">'+money(p.price)+'</div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="pill '+(p.active?"":"off")+'">'+(p.active?"Published":"Hidden")+'</span><span class="item-meta">Stock: '+p.stock+' · '+(p.image_urls?.length|| (p.image_url?1:0))+' photos</span></div><div class="actions"><button type="button" class="secondary" data-edit="'+safe(p.id)+'">Edit</button><button type="button" class="secondary" data-toggle="'+safe(p.id)+'">'+(p.active?"Hide":"Publish")+'</button></div></div></article>').join("")||'<p>No products match your search. Use “Add product” to create one.</p>';
 }
+const defaultCategories=["Handbags","Jewellery","Elevated Accents","Social Living","Fashion","Accessories","Other"];
+const newCategoryValue="__new_category__";
+function categoryName(value){return String(value??"").trim().replace(/\s+/g," ");}
+function categoryKey(value){return categoryName(value).toLowerCase();}
+function categoryChoices(current=""){
+ const values=new Map();
+ for(const raw of [...defaultCategories,...products.map(p=>p.category),current]){
+  const name=categoryName(raw),key=categoryKey(name);
+  if(name&&key!=="all"&&key!==newCategoryValue&&!values.has(key))values.set(key,name);
+ }
+ return [...values.values()];
+}
+function syncCategoryField(focus=false){
+ const custom=$("pCategory").value===newCategoryValue;
+ $("newCategoryField").style.display=custom?"":"none";
+ $("pNewCategory").disabled=!custom;$("pNewCategory").required=custom;
+ if(focus&&custom)$("pNewCategory").focus();
+}
+function fillCategories(current){
+ const select=$("pCategory"),choices=categoryChoices(current);
+ select.replaceChildren(...choices.map(name=>new Option(name,name)),new Option("+ Add new category",newCategoryValue));
+ const match=choices.find(name=>categoryKey(name)===categoryKey(current));
+ select.value=match||choices[0]||newCategoryValue;
+ $("pNewCategory").value="";syncCategoryField();
+}
+function selectedCategory(){
+ const name=categoryName($("pCategory").value===newCategoryValue?$("pNewCategory").value:$("pCategory").value);
+ const key=categoryKey(name);
+ if(!name||name.length>100||key==="all"||key===newCategoryValue)throw Error("Enter a category name of 1–100 characters. “All” is reserved for the storefront filter.");
+ return categoryChoices().find(existing=>categoryKey(existing)===key)||name;
+}
+$("pCategory").addEventListener("change",()=>syncCategoryField(true));
 function openEditor(p){
  editing=p?.id||null;
  $("editorTitle").textContent=p?"Edit product":"Add product";
  $("pName").value=p?.name||"";
- $("pCategory").value=p?.category||"Handbags";
- if(p?.category && ![...$("pCategory").options].some(x=>x.value===p.category)){$("pCategory").add(new Option(p.category,p.category));$("pCategory").value=p.category;}
+ fillCategories(p?.category||"Handbags");
  $("pPrice").value=p?.price??"";
  $("pStock").value=p?.stock??0;
  $("pOrder").value=p?.sort_order??100;
@@ -181,8 +212,9 @@ $("productForm").addEventListener("submit",async e=>{
  try{
   const name=$("pName").value.trim(),price=Number($("pPrice").value),stock=Number($("pStock").value),order=Number($("pOrder").value)||100;
   if(!name||!Number.isFinite(price)||price<0||!Number.isSafeInteger(stock)||stock<0)throw Error("Enter a valid name, price and non-negative whole-number stock.");
+  const category=selectedCategory();
   if(gallery.length>10)throw Error("Maximum 10 photos.");for(let i=0;i<gallery.length;i++){const item=gallery[i];if(!item.url){$("galleryProgress").textContent="Uploading photo "+(i+1)+" of "+gallery.length+"…";item.url=await upload(item.file);}}const image_urls=gallery.map(item=>item.url);const image_url=image_urls[0]||"";
-  const record={name,category:$("pCategory").value,price:Math.round(price*100)/100,stock,description:$("pDescription").value.trim(),image_url,image_urls,active:$("pActive").checked,featured:$("pFeatured").checked,sort_order:order};
+  const record={name,category,price:Math.round(price*100)/100,stock,description:$("pDescription").value.trim(),image_url,image_urls,active:$("pActive").checked,featured:$("pFeatured").checked,sort_order:order};
   if(editing){const {error}=await db.from("styleloft_products").update(record).eq("id",editing);if(error)throw error;}
   else{const id=slug(name)+"-"+crypto.randomUUID().slice(0,8);const {error}=await db.from("styleloft_products").insert({id,...record});if(error)throw error;}
   closeEditor(true);await loadProducts();message("dashboardMsg","Product saved. Your storefront will show the latest details when refreshed.");

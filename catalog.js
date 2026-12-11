@@ -21,8 +21,24 @@
    ]);
    P.splice(0,P.length,...products);
    for(const p of rows)if(p.id&&p.image_url&&/^https:\/\//i.test(p.image_url))ART[p.id]=p.image_url;
-   const filters=["Fashion",...new Set(rows.map(x=>x.category).filter(x=>x&&x!=="Fashion")),"All"];
+   const categories=[...new Set(products.map(p=>p[2]).filter(c=>c&&c!=="All"))].sort((a,b)=>a.localeCompare(b));
+   const filters=["All",...categories];
    allowedFilters.splice(0,allowedFilters.length,...filters);
+   if(!allowedFilters.includes(chosen))chosen="All";
+   const collectionGrid=document.querySelector("#categories .cats");
+   if(collectionGrid){
+    collectionGrid.querySelectorAll("[data-dynamic-category]").forEach(node=>node.remove());
+    const existing=new Set([...collectionGrid.querySelectorAll("[data-category], .cat strong")].map(node=>(node.dataset.category||node.textContent).trim().toLowerCase()));
+    for(const category of categories){
+     if(existing.has(category.toLowerCase()))continue;
+     const button=document.createElement("button");button.type="button";button.className="cat";
+     button.dataset.category=category;button.dataset.dynamicCategory="true";
+     const icon=document.createElement("span");icon.textContent="◇";icon.setAttribute("aria-hidden","true");
+     const title=document.createElement("strong");title.textContent=category;
+     const caption=document.createElement("small");caption.textContent="Explore collection →";
+     button.append(icon,title,caption);collectionGrid.append(button);
+    }
+   }
    for(const [id,count] of Object.entries(cart)){
      const p=P.find(x=>x[4]===id);
      if(!p||p[6]<=0){delete cart[id];continue;}

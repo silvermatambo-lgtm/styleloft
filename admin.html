@@ -85,7 +85,7 @@ form .fields{display:grid;gap:15px}.two{display:grid;grid-template-columns:repea
 <div class="bar" style="margin:0 0 20px"><h2 id="editorTitle" style="margin:0">Add product</h2><button type="button" id="cancel" class="secondary">Close ✕</button></div>
 <form id="productForm"><div class="fields">
 <label class="wide">Product name *<input id="pName" required maxlength="160" placeholder="Example: Classic Leather Mini Handbag"></label>
-<label>Category *<select id="pCategory" required><option>Handbags</option><option>Jewellery</option><option>Elevated Accents</option><option>Social Living</option><option>Fashion</option><option>Accessories</option><option>Other</option></select></label>
+<label>Category *<select id="pCategory" required></select><small class="muted">Choose an existing category or select “+ Add new category”.</small></label><label id="newCategoryField" style="display:none">New category name *<input id="pNewCategory" type="text" maxlength="100" placeholder="e.g. Beauty &amp; Skincare" disabled><small class="muted">Saved with this product and available for future products. Published products appear in the storefront category automatically.</small></label>
 <label>Price in ZAR (R) *<input id="pPrice" type="number" required min="0" max="99999999" step="0.01" inputmode="decimal"></label>
 <label>Stock quantity *<input id="pStock" type="number" required min="0" max="1000000" step="1" inputmode="numeric" value="0"></label>
 <label>Display order<input id="pOrder" type="number" step="1" value="100"></label>
