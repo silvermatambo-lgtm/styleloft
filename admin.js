@@ -167,3 +167,39 @@ $("delete").onclick=async()=>{
  if(error){message("editMsg",errorMessage(error),true);return;}closeEditor();await loadProducts();
 };
 refreshAuth().catch(e=>{$("loading").hidden=true;screen("authArea");message("authMsg","Could not contact the owner database: "+errorMessage(e),true);});
+
+
+// Owner-only payment configuration. Stored credentials are never returned to this browser.
+const psFields={psPublicTest:["publicTest"],psPublicLive:["publicLive"],psAccount:["account"],psStreet:["origin","street_address"],psSuburb:["origin","local_area"],psCity:["origin","city"],psProvince:["origin","zone"],psPostcode:["origin","code"],psLength:["parcel","length"],psWidth:["parcel","width"],psHeight:["parcel","height"],psWeight:["parcel","weight"]};
+let psBusy=false,psDirty=false;
+function psValue(id){return $(id).value.trim();}
+function psApply(data){
+ for(const [id,path] of Object.entries(psFields))$(id).value=path.reduce((a,k)=>a?.[k],data)??"";
+ for(const [id,flag,label] of [["psTest","hasTestSecret","sk_test_…"],["psLive","hasLiveSecret","sk_live_…"],["psCourier","hasCourierKey","Courier API key"]]){$(id).value="";$(id).placeholder=data[flag]?"Saved — leave blank to keep":label;}
+ $("paymentStatus").textContent=(data.checkoutReady?"LIVE CHECKOUT ENABLED":"CUSTOMER PAYMENTS OFF")+" · Test key: "+(data.hasTestSecret?"saved":"missing")+" · Live key: "+(data.hasLiveSecret?"saved":"missing")+" · Courier: "+(data.courierConfigured?"configured":"incomplete");
+ $("psConfirm").checked=false;psDirty=false;
+}
+async function psRequest(action,payload={}){
+ const {data:{session}}=await db.auth.getSession();if(!session?.access_token)throw Error("Please log in again.");
+ const response=await fetch("/api/payment-settings",{method:action?"POST":"GET",headers:{Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},...(action?{body:JSON.stringify({action,...payload})}:{}),cache:"no-store"});
+ let data;try{data=await response.json();}catch{throw Error("Payment settings service is unavailable.");}if(!response.ok)throw Error(data.error||"Payment settings request failed.");return data;
+}
+function psSetBusy(value){psBusy=value;for(const id of ["psSave","psTestButton","psLiveButton","psCourierTest","psEnable","psDisable","paymentOpen"])$(id).disabled=value;}
+async function psRun(action,payload={}){
+ if(psBusy)return;
+ if(psDirty&&action&&action!=="save"&&action!=="disable"){message("paymentMsg","Save your settings before running a test or enabling payments.",true);return;}
+ psSetBusy(true);message("paymentMsg","");
+ try{const data=await psRequest(action,payload);if(!action||action==="save"||action==="enable"||action==="disable")psApply(data);if(data.message)message("paymentMsg",data.message);}
+ catch(e){message("paymentMsg",errorMessage(e),true);}finally{psSetBusy(false);}
+}
+function psDestination(){return {street:psValue("psDestStreet"),suburb:psValue("psDestSuburb"),city:psValue("psDestCity"),province:psValue("psDestProvince"),postalCode:psValue("psDestCode")};}
+$("paymentOpen").onclick=()=>{$("paymentSettings").hidden=false;psRun(null);$("paymentSettings").scrollIntoView({behavior:"smooth",block:"start"});};
+$("paymentClose").onclick=()=>{if(psBusy)return;if(psDirty&&!confirm("Discard unsaved payment settings?"))return;$("paymentSettings").hidden=true;for(const id of ["psTest","psLive","psCourier"])$(id).value="";psDirty=false;};
+$("paymentForm").addEventListener("input",()=>{psDirty=true;});
+$("paymentForm").addEventListener("submit",e=>{e.preventDefault();if(!confirm("Saving payment settings switches customer checkout off until you enable it again. Continue?"))return;psRun("save",{testSecret:psValue("psTest"),liveSecret:psValue("psLive"),publicTest:psValue("psPublicTest"),publicLive:psValue("psPublicLive"),courierKey:psValue("psCourier"),account:psValue("psAccount"),origin:{street_address:psValue("psStreet"),local_area:psValue("psSuburb"),city:psValue("psCity"),zone:psValue("psProvince"),code:psValue("psPostcode")},parcel:{length:psValue("psLength"),width:psValue("psWidth"),height:psValue("psHeight"),weight:psValue("psWeight")}});});
+$("psTestButton").onclick=()=>psRun("test");
+$("psLiveButton").onclick=()=>psRun("test-live");
+$("psCourierTest").onclick=()=>psRun("test-courier",{destination:psDestination()});
+$("psEnable").onclick=()=>{if(!$("psConfirm").checked){message("paymentMsg","Confirm the merchant and checkout review first.",true);return;}if(confirm("Enable REAL customer payments using your saved live Paystack key?"))psRun("enable",{destination:psDestination(),confirm:true});};
+$("psDisable").onclick=()=>{if(confirm("Disable customer online payments?"))psRun("disable");};
+$("signOut").addEventListener("click",()=>{$("paymentSettings").hidden=true;for(const id of ["psTest","psLive","psCourier"])$(id).value="";psDirty=false;});
