@@ -7,7 +7,7 @@ module.exports=async function handler(req,res){
  const key=process.env.STYLELOFT_SUPABASE_PUBLISHABLE_KEY;
  if(!url||!key)return res.status(503).json({error:"Catalogue not configured"});
  try{
-  const r=await fetch(url+"/rest/v1/styleloft_products?select=id,name,description,category,price,stock,image_url,active,featured,sort_order&active=eq.true&order=sort_order.asc,created_at.desc",{
+  const r=await fetch(url+"/rest/v1/styleloft_products?select=id,name,description,category,price,stock,image_url,image_urls,active,featured,sort_order&active=eq.true&order=sort_order.asc,created_at.desc",{
    headers:{"apikey":key,"Accept":"application/json"},signal:AbortSignal.timeout(8000),cache:"no-store"
   });
   if(!r.ok)return res.status(503).json({error:"Catalogue unavailable"});
