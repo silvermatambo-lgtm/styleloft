@@ -1,42 +1,16 @@
-# StyleLoft checkout activation checklist
+# StyleLoft owner-managed checkout setup
 
-The Vercel storefront includes a **server-side Paystack hosted checkout** and **The Courier Guy rate quotation** integration. Payments remain switched off by default. The normal enquiry checkout continues to work when configuration is incomplete.
+Production admin: https://www.styleloft.co.za/admin.html → Payment settings.
 
-## Security first
+1. Log in as the existing owner. Generate fresh Paystack test and live secret keys in the merchant dashboard; rotate any previously shared key. Public keys are optional for the hosted redirect integration.
+2. Enter the keys, Courier Guy API token/provider identifier, collection address and actual packed parcel dimensions. Save settings. Saving intentionally disables public checkout.
+3. Test the Paystack test key, then start and verify the R10 sandbox transaction using official test payment details. No real charge or store order is created.
+4. Test the live key (read-only provider request). Use a real sample delivery address to test the Courier Guy quote; review the account-specific rate, actual parcel size, and multiple product combinations.
+5. Confirm the merchant is approved, delivery and fulfilment arrangements are reviewed, and enable live checkout. The server retests live Paystack access and a delivery quote before enabling. Public checkout only uses the live key and never accepts a browser-supplied price. Disabling keeps enquiry checkout available.
+6. Verify a controlled real checkout with the merchant. Successful payment is verified with Paystack on the server. Merchant must reconcile paid orders with the Paystack dashboard before dispatch.
 
-- Rotate the Paystack live secret key that was previously shared in chat before accepting payments. Do not put any secret into GitHub, HTML, client-side JavaScript, screenshots, or documentation.
-- Add the **new** secret using **Vercel > styleloft-boutique-redesign > Settings > Environment Variables** with the Production target. Keep a separate Paystack test secret for Preview.
-- The Paystack public key is not needed for the existing hosted checkout (the backend calls `/transaction/initialize` and redirects to Paystack).
-- Keep `STYLELOFT_ENABLE_CHECKOUT=false` until all settings and merchant tests are complete.
+Settings are encrypted with AES-256-GCM in private Supabase storage. The server-only Vercel configuration token is required both for access and key derivation; preserve it securely, do not rotate without migrating existing encrypted data. Only authenticated StyleLoft admins may use the settings API. Stored secret keys are not returned to the browser. The old Vercel PAYSTACK_SECRET_KEY and STYLELOFT_ENABLE_CHECKOUT variables are not used by the new checkout configuration. No secret belongs in GitHub.
 
-## Required Vercel environment variables
+Current limitations: one packed parcel per order, rate quotation only (not waybill booking), manual stock/fulfilment and reconciliation. Automated webhook processing, persistent order management, inventory reservation, and PayFast are not implemented. A changed live merchant account may prevent verification of prior references; reconcile outstanding transactions before changing keys. A successful connection test does not prove settlement or actual live payment success.
 
-| Variable | Value or format |
-| --- | --- |
-| `PAYSTACK_SECRET_KEY` | New Paystack `sk_live_...` key (Production); `sk_test_...` for Preview |
-| `COURIER_GUY_API_KEY` | The Courier Guy / ShipLogic bearer API key |
-| `COURIER_GUY_ACCOUNT_NUMBER` | Correct provider/account identifier for the API |
-| `COURIER_COLLECTION_ADDRESS` | JSON with `street_address`, `city`, `country` (`ZA`), and `code` (plus any other address fields required by Courier Guy) |
-| `COURIER_PARCEL_LENGTH_CM` | Real packed parcel length, e.g. numeric cm (not a placeholder) |
-| `COURIER_PARCEL_WIDTH_CM` | Real packed parcel width in cm |
-| `COURIER_PARCEL_HEIGHT_CM` | Real packed parcel height in cm |
-| `COURIER_PARCEL_WEIGHT_KG` | Real packed parcel weight in kg |
-| `STYLELOFT_SITE_URL` | Public HTTPS URL of this deployed storefront, with no path |
-| `STYLELOFT_ENABLE_CHECKOUT` | `false` until the final review; set to `true` to enable |
-
-The backend rechecks courier rates immediately before starting Paystack checkout. Product prices are validated against its server-side catalog rather than accepting browser-provided prices.
-
-**Important limitations:** The existing parcel configuration represents ONE packed parcel per order, not automatic product-specific volumetric weight calculation. Confirm rate interpretation, address requirements and service options against the account's actual Courier Guy/ShipLogic API response. Test small and mixed carts and multiple provinces. Quoting is not booking: creating an actual courier waybill, collecting parcels, inventory reservation, order database persistence and automated fulfillment are **not implemented**. A successful Paystack verification reports payment, but shipment remains under manual review.
-
-## Activation and verification
-
-1. Set up or rotate credentials in provider dashboards; configure all required Vercel environment variables.
-2. Redeploy the project so the serverless functions receive the new variables.
-3. Keep checkout disabled for a manual assessment of actual products, costs, stock, returns, fraud controls, order tracking and fulfillment.
-4. In a controlled test environment, enable checkout with test credentials and confirm `/api/checkout?action=status` responds `{"enabled":true,...}`.
-5. Test delivery addresses, quote failures, quote changes, Paystack redirects and server-side verification; only mark a transaction paid if Paystack confirms `success`, ZAR currency and expected amount.
-6. Set the **new** live secret in Production, verify the merchant's live Paystack approval and Courier Guy account, and only then turn on `STYLELOFT_ENABLE_CHECKOUT=true` for Production.
-
-Paystack verification guidance: https://paystack.com/docs/payments/verify-payments/
-
-This guide intentionally contains no real keys or customer details.
+Paystack: https://paystack.com/docs/api/authentication/
