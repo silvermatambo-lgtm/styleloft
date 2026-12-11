@@ -21,11 +21,19 @@ module.exports=async function(req,res){
   const b=req.body&&typeof req.body==="object"?req.body:{};
   if(b.action==="save"){
    const o=b.origin||{},p=b.parcel||{};
-   const next={...c,enabled:false,testSecret:secret(b.testSecret,c.testSecret,"sk_test_"),liveSecret:secret(b.liveSecret,c.liveSecret,"sk_live_"),publicTest:secret(b.publicTest,c.publicTest,"pk_test_"),publicLive:secret(b.publicLive,c.publicLive,"pk_live_"),courierKey:clean(b.courierKey,1000)||c.courierKey,account:clean(b.account,150),
-    origin:{street_address:clean(o.street_address),local_area:clean(o.local_area),city:clean(o.city),zone:clean(o.zone),country:"ZA",code:clean(o.code,4),type:"business"},
-    parcel:Object.fromEntries(["length","width","height","weight"].map(k=>[k,p[k]===""||p[k]==null?"":Number(p[k])])),updatedAt:new Date().toISOString()};
-   if(next.origin.code&&!/^\d{4}$/.test(next.origin.code))throw Error("Use a four-digit collection postcode.");
-   for(const n of Object.values(next.parcel))if(n!==""&&(!Number.isFinite(n)||n<=0))throw Error("Parcel measurements must be positive numbers.");
+   const section=b.section||"all";
+   if(!["all","payment","courier"].includes(section))throw Error("Invalid settings section.");
+   const next={...c,enabled:false,updatedAt:new Date().toISOString()};
+   if(section!=="courier")Object.assign(next,{testSecret:secret(b.testSecret,c.testSecret,"sk_test_"),liveSecret:secret(b.liveSecret,c.liveSecret,"sk_live_"),publicTest:secret(b.publicTest,c.publicTest,"pk_test_"),publicLive:secret(b.publicLive,c.publicLive,"pk_live_")});
+   if(section!=="payment"){
+    next.courierKey=clean(b.courierKey,1000)||c.courierKey;next.account=clean(b.account,150);
+    next.origin={company:clean(o.company,120),street_address:clean(o.street_address),local_area:clean(o.local_area),city:clean(o.city),zone:clean(o.zone),country:"ZA",code:clean(o.code,4),type:o.type==="residential"?"residential":"business"};
+    next.parcel=Object.fromEntries(["length","width","height","weight"].map(k=>[k,p[k]===""||p[k]==null?"":Number(p[k])]));
+    next.parcel.packaging=clean(p.packaging,80)||"parcel";
+    next.serviceLevel=clean(b.serviceLevel,40).toUpperCase();
+    if(next.origin.code&&!/^\d{4}$/.test(next.origin.code))throw Error("Use a four-digit collection postcode.");
+    for(const k of ["length","width","height","weight"]){const n=next.parcel[k];if(n!==""&&(!Number.isFinite(n)||n<=0))throw Error("Parcel measurements must be positive numbers.");}
+   }
    await store.write(next,revision);return reply(res,200,{...store.publicConfig(next),message:"Settings securely saved. Customer payments are off until you enable them."});
   }
   if(b.action==="sandbox-start"||b.action==="sandbox-verify"){
