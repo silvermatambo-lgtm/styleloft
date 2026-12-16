@@ -8,7 +8,7 @@ async function getLiveProducts() {
    throw Error("The product catalogue is not configured. No payment has started.");
  let response;
  try{
-   response=await fetch(url+"/rest/v1/styleloft_products?select=id,name,price,stock&active=eq.true",{
+   response=await fetch(url+"/rest/v1/styleloft_products?select=id,name,price,stock,variants&active=eq.true",{
      headers:{"apikey":key,"Accept":"application/json"},signal:AbortSignal.timeout(8000),cache:"no-store"
    });
  }catch{throw Error("Unable to contact the current product catalogue. No payment has started.");}
@@ -17,6 +17,16 @@ async function getLiveProducts() {
  if(!Array.isArray(rows))throw Error("The product catalogue was unreadable.");
  const result=Object.create(null);
  for(const row of rows){
+   if(Array.isArray(row.variants)&&row.variants.length){
+     for(const variant of row.variants){
+       if(variant && row.id && typeof variant.id==="string" && /^[a-f0-9-]{36}$/i.test(variant.id) &&
+          typeof variant.name==="string" && Number.isFinite(variant.price) && variant.price>=0 &&
+          Number.isSafeInteger(variant.stock) && variant.stock>=0){
+         result[row.id+":"+variant.id]={name:row.name+" — "+variant.name,price:variant.price,stock:variant.stock,product_id:row.id,variant_id:variant.id};
+       }
+     }
+     continue; // Never accept a base product ID for a variable product.
+   }
    const price=Number(row.price),stock=Number(row.stock);
    if(row.id && Number.isFinite(price) && price>=0 && Number.isSafeInteger(stock) && stock>=0)
      result[row.id]={name:row.name,price,stock};
@@ -30,14 +40,14 @@ const str = (v,max=200) => typeof v==="string" ? v.trim().slice(0,max) : "";
 // Keep credentials in encrypted Vercel environment variables, never in source control.
 function cartFrom(body,products){
   if(!Array.isArray(body.items)||body.items.length<1||body.items.length>15) throw Error("Please add a valid product to your bag.");
-  let quantities={},count=0;
+  let quantities=Object.create(null),count=0;
   for(const row of body.items){
     if(!row||!Object.prototype.hasOwnProperty.call(products,row.id)||!Number.isInteger(row.quantity)||row.quantity<1||row.quantity>10) throw Error("Your bag contains invalid products or quantities.");
     quantities[row.id]=(quantities[row.id]||0)+row.quantity;
     count+=row.quantity;
   }
   if(count>20||Object.values(quantities).some(q=>q>10)||Object.entries(quantities).some(([id,q])=>q>products[id].stock)) throw Error("Please reduce your bag to 20 items or fewer.");
-  const items=Object.entries(quantities).map(([id,quantity])=>({id,name:products[id].name,quantity,unit_price:products[id].price}));
+  const items=Object.entries(quantities).map(([id,quantity])=>({id,name:products[id].name,quantity,unit_price:products[id].price,...(products[id].variant_id?{product_id:products[id].product_id,variant_id:products[id].variant_id}:{})}));
   const subtotal=items.reduce((sum,p)=>sum+p.quantity*p.unit_price,0);
   return {items,subtotal,count};
 }
@@ -146,3 +156,4 @@ module.exports = async function handler(req,res){
 };
 module.exports.courierQuote=courierQuote;
 module.exports.addressFrom=addressFrom;
+

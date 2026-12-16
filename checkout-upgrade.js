@@ -23,7 +23,7 @@
   }
   function payload(){
     return {
-      items:P.filter(p=>Number(cart[p[4]])>0).map(p=>({id:p[4],quantity:Math.floor(Number(cart[p[4]]))})),
+      items:bagProducts().filter(p=>Number(cart[p[4]])>0).map(p=>({id:p[4],quantity:Math.floor(Number(cart[p[4]]))})),
       customer:{
         name:get("loftCheckoutName").value.trim(),
         phone:get("loftCheckoutPhone").value.trim(),

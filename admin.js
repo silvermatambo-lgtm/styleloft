@@ -3,7 +3,7 @@ const SUPABASE_URL="https://eojkepvidtzougqlqslj.supabase.co";
 const KEY="sb_publishable_WHlbUf22eRqemereTYHwbw_oZDOfg1P";
 const db=createClient(SUPABASE_URL,KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const $=id=>document.getElementById(id);
-let user=null,products=[],editing=null,loaded=false, gallery=[], savingProduct=false;
+let user=null,products=[],editing=null,loaded=false, gallery=[], savingProduct=false, categories=[];
 const errorMessage=e=>e?.message||"Something went wrong; please retry.";
 function message(id,text,error=false){$(id).innerHTML="";if(!text)return;const div=document.createElement("div");div.className="msg "+(error?"error":"success");div.textContent=text;$(id).append(div);}
 function screen(name){$("loading").hidden=true;for(const n of ["authArea","claimArea","dashboard"])$(n).hidden=n!==name;$("dashboard").style.display=name==="dashboard"?"block":"none";$("signOut").hidden=name==="authArea";}
@@ -23,13 +23,13 @@ async function loadProducts(){
  message("dashboardMsg","");
  const {data,error}=await db.from("styleloft_products").select("*").order("sort_order",{ascending:true}).order("created_at",{ascending:false});
  if(error){message("dashboardMsg","Could not load products: "+errorMessage(error),true);return;}
- products=data||[];loaded=true;render();
+ products=data||[];loaded=true;render();await loadCategories();
 }
 function render(){
  $("totalStat").textContent=products.length;$("activeStat").textContent=products.filter(p=>p.active).length;$("lowStat").textContent=products.filter(p=>p.stock===0).length;
  const q=$("search").value.trim().toLowerCase(),f=$("filter").value;
  const rows=products.filter(p=>(f==="all"||(f==="active"?p.active:!p.active))&&(!q||(p.name+" "+p.category+" "+p.description).toLowerCase().includes(q)));
- $("productGrid").innerHTML=rows.map(p=>'<article class="item"><img loading="lazy" src="'+safe(p.image_url||"/styleloft-boutique-hero.jpg")+'" alt="'+safe(p.name)+'"><div class="item-content"><div class="item-meta">'+safe(p.category)+'</div><h3>'+safe(p.name)+'</h3><div class="item-price">'+money(p.price)+'</div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="pill '+(p.active?"":"off")+'">'+(p.active?"Published":"Hidden")+'</span><span class="item-meta">Stock: '+p.stock+' · '+(p.image_urls?.length|| (p.image_url?1:0))+' photos</span></div><div class="actions"><button type="button" class="secondary" data-edit="'+safe(p.id)+'">Edit</button><button type="button" class="secondary" data-toggle="'+safe(p.id)+'">'+(p.active?"Hide":"Publish")+'</button></div></div></article>').join("")||'<p>No products match your search. Use “Add product” to create one.</p>';
+ $("productGrid").innerHTML=rows.map(p=>'<article class="item"><img loading="lazy" src="'+safe(p.image_url||"/styleloft-boutique-hero.jpg")+'" alt="'+safe(p.name)+'"><div class="item-content"><div class="item-meta">'+safe(p.category)+'</div><h3>'+safe(p.name)+'</h3><div class="item-price">'+money(p.price)+'</div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="pill '+(p.active?"":"off")+'">'+(p.active?"Published":"Hidden")+'</span><span class="item-meta">Stock: '+p.stock+' · '+(p.variants?.length? p.variants.length+" variants · ":"")+''+(p.image_urls?.length|| (p.image_url?1:0))+' photos</span></div><div class="actions"><button type="button" class="secondary" data-edit="'+safe(p.id)+'">Edit</button><button type="button" class="secondary" data-toggle="'+safe(p.id)+'">'+(p.active?"Hide":"Publish")+'</button></div></div></article>').join("")||'<p>No products match your search. Use “Add product” to create one.</p>';
 }
 const defaultCategories=["Handbags","Jewellery","Elevated Accents","Social Living","Fashion","Accessories","Other"];
 const newCategoryValue="__new_category__";
@@ -37,12 +37,61 @@ function categoryName(value){return String(value??"").trim().replace(/\s+/g," ")
 function categoryKey(value){return categoryName(value).toLowerCase();}
 function categoryChoices(current=""){
  const values=new Map();
- for(const raw of [...defaultCategories,...products.map(p=>p.category),current]){
+ for(const raw of [...defaultCategories,...categories,...products.map(p=>p.category),current]){
   const name=categoryName(raw),key=categoryKey(name);
   if(name&&key!=="all"&&key!==newCategoryValue&&!values.has(key))values.set(key,name);
  }
  return [...values.values()];
 }
+async function loadCategories(){
+ const {data,error}=await db.from("styleloft_categories").select("name").order("name");
+ if(error){message("categoryMsg","Could not load saved categories: "+errorMessage(error),true);return;}
+ categories=(data||[]).map(c=>c.name);
+ $("categoryList").replaceChildren(...categoryChoices().map(name=>{const tag=document.createElement("span");tag.className="pill";tag.textContent=name;return tag;}));
+}
+async function saveCategory(raw){
+ const name=categoryName(raw),key=categoryKey(name);
+ if(!name||name.length>100||key==="all"||key===newCategoryValue)throw Error("Enter a category name of 1–100 characters. All is reserved.");
+ const existing=categoryChoices().find(c=>categoryKey(c)===key);
+ if(existing)return existing;
+ const {error}=await db.from("styleloft_categories").insert({name});
+ if(error){if(error.code==="23505"){await loadCategories();const match=categoryChoices().find(c=>categoryKey(c)===key);if(match)return match;}throw error;}
+ categories.push(name);await loadCategories();return name;
+}
+$("categoryForm").addEventListener("submit",async e=>{
+ e.preventDefault();const b=e.target.querySelector("button");b.disabled=true;
+ try{const name=await saveCategory($("categoryName").value);$("categoryName").value="";message("categoryMsg",name+" is available in the product editor.");}
+ catch(err){message("categoryMsg",errorMessage(err),true);}finally{b.disabled=false;}
+});
+function addVariant(v={}){
+ const box=document.createElement("div");box.className="fields";box.style.cssText="border:1px solid #ead8ce;padding:12px;border-radius:8px;margin-bottom:10px";
+ box.dataset.variantId=v.id||crypto.randomUUID();
+ box.innerHTML='<label>Variation name *<input class="vName" required maxlength="120" placeholder="e.g. Black / Medium"></label><label>Price (R) *<input class="vPrice" type="number" required min="0" max="99999999" step="0.01"></label><label>Stock *<input class="vStock" type="number" required min="0" max="1000000" step="1"></label><button class="secondary" type="button">Remove variation</button>';
+ box.querySelector(".vName").value=v.name||"";
+ box.querySelector(".vPrice").value=v.price??$("pPrice").value;
+ box.querySelector(".vStock").value=v.stock??0;
+ box.querySelector("button").onclick=()=>{if(savingProduct)return;box.remove();syncVariations();};
+ box.addEventListener("input",syncVariations);$("variantsEditor").append(box);syncVariations();
+}
+function syncVariations(){
+ const rows=[...$("variantsEditor").children], enabled=rows.length>0;
+ $("pPrice").readOnly=enabled;$("pStock").readOnly=enabled;$("pStock").max=enabled?50000000:1000000;
+ if(enabled){
+  $("pPrice").value=Math.min(...rows.map(b=>Number(b.querySelector(".vPrice").value)||0));
+  $("pStock").value=rows.reduce((sum,b)=>sum+(Number(b.querySelector(".vStock").value)||0),0);
+ }
+ $("addVariant").disabled=savingProduct||rows.length>=50;
+}
+function readVariants(){
+ const names=new Set();
+ return [...$("variantsEditor").children].map(b=>{
+  const name=categoryName(b.querySelector(".vName").value),price=Number(b.querySelector(".vPrice").value),stock=Number(b.querySelector(".vStock").value);
+  if(!name||name.length>120||names.has(name.toLowerCase()))throw Error("Each variation needs a unique name.");
+  if(!Number.isFinite(price)||price<0||price>99999999||!Number.isSafeInteger(stock)||stock<0||stock>1000000)throw Error("Enter a valid variation price and stock.");
+  names.add(name.toLowerCase());return {id:b.dataset.variantId,name,price:Math.round(price*100)/100,stock};
+ });
+}
+$("addVariant").onclick=()=>{if(!savingProduct&&$("variantsEditor").children.length<50)addVariant();};
 function syncCategoryField(focus=false){
  const custom=$("pCategory").value===newCategoryValue;
  $("newCategoryField").style.display=custom?"":"none";
@@ -70,6 +119,7 @@ function openEditor(p){
  fillCategories(p?.category||"Handbags");
  $("pPrice").value=p?.price??"";
  $("pStock").value=p?.stock??0;
+ $("variantsEditor").replaceChildren();for(const v of (p?.variants||[]))addVariant(v);syncVariations();
  $("pOrder").value=p?.sort_order??100;
  $("pDescription").value=p?.description||"";
  clearGallery();gallery=[...new Set([p?.image_url,...(Array.isArray(p?.image_urls)?p.image_urls:[])].filter(x=>typeof x==="string"&&/^https:\/\//i.test(x)))].slice(0,10).map(url=>({url}));$("pImage").value="";
@@ -208,17 +258,18 @@ function addImageUrl(){if(savingProduct)return;const url=$("pImage").value.trim(
 $("addImageUrl").onclick=addImageUrl;
 $("pImage").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();addImageUrl();}});
 $("productForm").addEventListener("submit",async e=>{
- e.preventDefault();if(savingProduct)return;if($("pImage").value.trim()){message("editMsg","Select Add URL to include the entered image before saving.",true);return;}const b=$("save");b.disabled=true;savingProduct=true;$("delete").disabled=true;renderGallery();message("editMsg","");
+ e.preventDefault();if(savingProduct)return;if($("pImage").value.trim()){message("editMsg","Select Add URL to include the entered image before saving.",true);return;}const b=$("save");b.disabled=true;savingProduct=true;syncVariations();$("delete").disabled=true;renderGallery();message("editMsg","");
  try{
   const name=$("pName").value.trim(),price=Number($("pPrice").value),stock=Number($("pStock").value),order=Number($("pOrder").value)||100;
   if(!name||!Number.isFinite(price)||price<0||!Number.isSafeInteger(stock)||stock<0)throw Error("Enter a valid name, price and non-negative whole-number stock.");
-  const category=selectedCategory();
+  const variants=readVariants();
+  const category=await saveCategory(selectedCategory());
   if(gallery.length>10)throw Error("Maximum 10 photos.");for(let i=0;i<gallery.length;i++){const item=gallery[i];if(!item.url){$("galleryProgress").textContent="Uploading photo "+(i+1)+" of "+gallery.length+"…";item.url=await upload(item.file);}}const image_urls=gallery.map(item=>item.url);const image_url=image_urls[0]||"";
-  const record={name,category,price:Math.round(price*100)/100,stock,description:$("pDescription").value.trim(),image_url,image_urls,active:$("pActive").checked,featured:$("pFeatured").checked,sort_order:order};
+  const record={name,category,variants,price:Math.round(price*100)/100,stock,description:$("pDescription").value.trim(),image_url,image_urls,active:$("pActive").checked,featured:$("pFeatured").checked,sort_order:order};
   if(editing){const {error}=await db.from("styleloft_products").update(record).eq("id",editing);if(error)throw error;}
   else{const id=slug(name)+"-"+crypto.randomUUID().slice(0,8);const {error}=await db.from("styleloft_products").insert({id,...record});if(error)throw error;}
   closeEditor(true);await loadProducts();message("dashboardMsg","Product saved. Your storefront will show the latest details when refreshed.");
- }catch(err){message("editMsg",errorMessage(err),true);}finally{savingProduct=false;b.disabled=false;$("delete").disabled=false;$("galleryProgress").textContent="";renderGallery();}
+ }catch(err){message("editMsg",errorMessage(err),true);}finally{savingProduct=false;syncVariations();b.disabled=false;$("delete").disabled=false;$("galleryProgress").textContent="";renderGallery();}
 });
 $("delete").onclick=async()=>{
  if(!editing||!confirm("Permanently delete this product? You can hide it instead to keep its details."))return;
@@ -288,3 +339,4 @@ if(sandboxParams.get("styleloft_sandbox")==="return"){
  $("psSandboxRef").value=sandboxParams.get("reference")||sandboxParams.get("trxref")||"";
  history.replaceState(null,"",location.pathname+location.hash);
 }
+

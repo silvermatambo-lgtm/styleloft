@@ -17,7 +17,7 @@
    const rows=await res.json();
    if(!Array.isArray(rows))throw Error("Invalid catalogue data");
    const products=rows.filter(p=>p&&p.active&&p.id&&p.name&&Number.isFinite(Number(p.price))).map(p=>[
-      p.name,Number(p.price),p.category||"Fashion","♡",p.id,p.description||"",Number(p.stock)||0,[...new Set([p.image_url,...(Array.isArray(p.image_urls)?p.image_urls:[])].filter(url=>typeof url==="string"&&/^https:\/\//i.test(url)))].slice(0,10)
+      p.name,Number(p.price),p.category||"Fashion","♡",p.id,p.description||"",Number(p.stock)||0,[...new Set([p.image_url,...(Array.isArray(p.image_urls)?p.image_urls:[])].filter(url=>typeof url==="string"&&/^https:\/\//i.test(url)))].slice(0,10),Array.isArray(p.variants)?p.variants:[]
    ]);
    P.splice(0,P.length,...products);
    for(const p of rows)if(p.id&&p.image_url&&/^https:\/\//i.test(p.image_url))ART[p.id]=p.image_url;
@@ -40,7 +40,7 @@
     }
    }
    for(const [id,count] of Object.entries(cart)){
-     const p=P.find(x=>x[4]===id);
+     const p=bagProducts().find(x=>x[4]===id);
      if(!p||p[6]<=0){delete cart[id];continue;}
      if(count>p[6])cart[id]=p[6];
    }
